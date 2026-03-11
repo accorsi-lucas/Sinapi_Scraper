@@ -15,3 +15,10 @@ SINAPI_*/
 links.txt
 links2.txt
 *.html
+
+# Ocultando rastros de assistentes/agentes de IA
+.agent/
+.gemini/
+.ai/
+.clinerules
+.cursorrules

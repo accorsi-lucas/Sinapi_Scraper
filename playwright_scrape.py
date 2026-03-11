@@ -37,8 +37,7 @@ def get_target_year_month(target_month):
 def get_download_link(page, target_year, target_month):
     target_month_str = f"{target_month:02d}"
     
-    # Possible patterns na Caixa para planilhas em zip
-    # Ex: SINAPI-2026-01-formato-xlsx.zip ou SINAPI_2024_09_formato_xlsx.zip
+    # caixa as vezes salva no ex: SINAPI-2026-01-formato-xlsx ou _2024_09_
     pattern1 = f"{target_year}-{target_month_str}-formato-xlsx"
     pattern2 = f"{target_year}_{target_month_str}_formato_xlsx"
     
@@ -51,7 +50,7 @@ def get_download_link(page, target_year, target_month):
         if 'xlsx' in href and (pattern1 in href or pattern2 in href):
             return l['href']
             
-    # Fallback mais generico se os de cima nao baterem exato
+    # tentativa 2 se os nomes padroes nao derem match
     for l in links:
         href = l['href'].lower()
         if str(target_year) in href and target_month_str in href and 'xlsx' in href:
@@ -60,14 +59,14 @@ def get_download_link(page, target_year, target_month):
     return None
 
 def download_and_extract(page, link, target_year, target_month):
-    print(f"Iniciando download de: {link}")
+    print(f"baixando: {link}")
     
-    # Criar pasta unica para o mes/ano para evitar sobreposicao
+    # cria pasta com o periodo pra nao misturar arquivos antigos
     out_dir = f"SINAPI_{target_year}_{target_month:02d}"
     if not os.path.exists(out_dir):
         os.makedirs(out_dir)
         
-    # Quando navegamos para o link do arquivo zip, usar Javascript para não conflitar com API sincrona de navegação
+    # forca o download via js pq page.goto buga muito com timeout na caixa
     with page.expect_download() as download_info:
         page.evaluate(f"window.location.href = '{link}'")
     
@@ -76,50 +75,48 @@ def download_and_extract(page, link, target_year, target_month):
     zip_path = os.path.join(out_dir, "downloaded.zip")
     download.save_as(zip_path)
     
-    print(f"Download concluido! Extraindo arquivos para a pasta {out_dir}...")
+    print(f"ok, extraindo pra pasta {out_dir}...")
     try:
         with zipfile.ZipFile(zip_path, 'r') as zip_ref:
             zip_ref.extractall(out_dir)
-        print("Extração concluída com sucesso!")
-        os.remove(zip_path) # Removemos o arquivo .zip para economizar espaço
+        print("extração pronta!")
+        os.remove(zip_path) # joga fora o zip pra n ocupar disco à toa
     except Exception as e:
-        print(f"Erro ao extrair arquivo ZIP: {e}")
+        print(f"deu ruim na extração do zip: {e}")
 
 def run():
-    print("Iniciando navegador...")
+    print("abrindo navegador...")
     with sync_playwright() as p:
         try:
-            # Usa o Microsoft Edge padrão do Windows (não precisa baixar Chromium)
+            # tenta usar o edge nativo do windows
             browser = p.chromium.launch(headless=True, channel="msedge")
         except Exception:
             try:
-                # Fallback pro Chrome
+                # se n tiver edge tenta o chrome
                 browser = p.chromium.launch(headless=True, channel="chrome")
             except Exception as e:
-                print(f"Navegador compatível não encontrado. Erro: {e}")
-                print("Por favor, instale o Microsoft Edge ou Google Chrome.")
+                print(f"navegador não achado! Erro: {e}")
+                print("instale o edge ou chrome")
                 return
 
         page = browser.new_page()
-        print("Acessando o site da Caixa...")
+        print("acessando a caixa...")
         page.goto('https://www.caixa.gov.br/site/Paginas/downloads.aspx', timeout=60000)
-        # Ao invés de esperar o networkidle (que trava em sites complexos como o da Caixa),
-        # Esperamos passivamente o documento base carregar.
+        
+        # dom load ja basta, networkidle é pessimo pra esse site
         page.wait_for_load_state("domcontentloaded")
         
-        # E esperamos ativamente o botão aparecer na tela
-        print("Aguardando a seção SINAPI carregar na tela...")
+        print("esperando a tabela aparecer...")
         accordion = page.locator("text='SINAPI - Relatórios mensais - a partir de 2025'")
         
-        # Espera até 20 segundos para a sanfona do Sinapi ficar visível
         accordion.first.wait_for(state="visible", timeout=20000)
         
         if accordion.count() > 0:
-            print("Abrindo a seção SINAPI...")
+            print("abrindo accordion...")
             accordion.first.click()
             page.wait_for_timeout(3000)
         else:
-            print("Seção do SINAPI não encontrada! Pode haver um problema no site.")
+            print("secao nao existe. mudaram o site?")
             browser.close()
             return
 
@@ -144,22 +141,21 @@ def run():
             else:
                 print(f"Relatório de {target_month:02d}/{target_year} não encontrado na página.")
                 
-            continuar = input("\nDeseja buscar outro mês? (s/n): ")
+            continuar = input("\npegar outro mês? (s/n): ")
             if continuar.strip().lower() != 's':
                 break
         
-        print("Encerrando navegador...")
         browser.close()
-        print("Script finalizado.")
+        print("done.")
 
 if __name__ == '__main__':
     try:
         run()
     except Exception as e:
         import traceback
-        print("\n=== OCORREU UM ERRO INESPERADO ===")
+        print("\n--- fatal crash ---")
         print(e)
         traceback.print_exc()
     finally:
-        input("\nPressione ENTER para fechar a janela...")
+        input("\nenter pra sair...")
 
