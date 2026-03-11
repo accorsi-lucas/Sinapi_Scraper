@@ -1,0 +1,17 @@
+# Ignore Python generated folders
+__pycache__/
+*.pyc
+
+# PyInstaller files
+build/
+dist/
+*.spec
+
+# Extracted and downloaded datasets
+SINAPI_*/
+*.zip
+
+# Dev tests
+links.txt
+links2.txt
+*.html
