@@ -1,9 +1,10 @@
 import os
 import re
 import zipfile
+import glob
 from datetime import datetime
 from playwright.sync_api import sync_playwright
-
+import processa_sinapi
 def parse_month_input(user_input):
     month_map = {
         '1': 1, '01': 1, 'jan': 1, 'janeiro': 1,
@@ -61,17 +62,14 @@ def get_download_link(page, target_year, target_month):
 def download_and_extract(page, link, target_year, target_month):
     print(f"baixando: {link}")
     
-    # cria pasta com o periodo pra nao misturar arquivos antigos
     out_dir = f"SINAPI_{target_year}_{target_month:02d}"
     if not os.path.exists(out_dir):
         os.makedirs(out_dir)
         
-    # forca o download via js pq page.goto buga muito com timeout na caixa
     with page.expect_download() as download_info:
         page.evaluate(f"window.location.href = '{link}'")
     
     download = download_info.value
-    
     zip_path = os.path.join(out_dir, "downloaded.zip")
     download.save_as(zip_path)
     
@@ -80,9 +78,10 @@ def download_and_extract(page, link, target_year, target_month):
         with zipfile.ZipFile(zip_path, 'r') as zip_ref:
             zip_ref.extractall(out_dir)
         print("extração pronta!")
-        os.remove(zip_path) # joga fora o zip pra n ocupar disco à toa
+        return out_dir, zip_path
     except Exception as e:
         print(f"deu ruim na extração do zip: {e}")
+        return None, None
 
 def run():
     print("abrindo navegador...")
@@ -137,7 +136,32 @@ def run():
             
             link = get_download_link(page, target_year, target_month)
             if link:
-                download_and_extract(page, link, target_year, target_month)
+                out_dir, zip_path = download_and_extract(page, link, target_year, target_month)
+                
+                if out_dir:
+                    print("\nprocurando planilhas extraidas pra limpar e processar dados...")
+                    ref_files = glob.glob(os.path.join(out_dir, "*Referência*.xlsx"))
+                    mo_files = glob.glob(os.path.join(out_dir, "*mao_de_obra*.xlsx"))
+                    
+                    if ref_files and mo_files:
+                        ref_file = ref_files[0]
+                        mo_file = mo_files[0]
+                        out_file = os.path.join(out_dir, f"SINAPI_base_PR_SC_SP_{target_year}_{target_month:02d}.xlsx")
+                        
+                        sucesso = processa_sinapi.processar_relatorios(ref_file, mo_file, out_file)
+                        if sucesso:
+                            clean = input("\nDeseja apagar os arquivos originais baixados da CAIXA (zip e planilhas de 13MB) e manter apenas a planilha processada? (s/n): ")
+                            if clean.strip().lower() == 's':
+                                print("limpando arquivos brutos...")
+                                if os.path.exists(zip_path):
+                                    os.remove(zip_path)
+                                for xlsx in glob.glob(os.path.join(out_dir, "*.xlsx")):
+                                    if xlsx != out_file:
+                                        os.remove(xlsx)
+                                print("limpeza concluida!")
+                    else:
+                        print("nao achei os arquivos de Referencia e Mao de Obra necessarios no zip.")
+                        
             else:
                 print(f"Relatório de {target_month:02d}/{target_year} não encontrado na página.")
                 
