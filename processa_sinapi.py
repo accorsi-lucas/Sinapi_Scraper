@@ -253,19 +253,19 @@ def gerar_arquivo_saida(dados_csd, falhas_csd, dados_isd, dados_mo, saida_path):
 
 def processar_relatorios(ref_file, mo_file, out_file):
     if not os.path.exists(ref_file):
-        print(f"erro: nao achei o arquivo 1 ({ref_file})")
+        print(f"Erro: arquivo de referência não encontrado ({ref_file})", file=sys.stderr)
         return False
         
     if not os.path.exists(mo_file):
-        print(f"erro: nao achei o arquivo 2 ({mo_file})")
+        print(f"Erro: arquivo de mão de obra não encontrado ({mo_file})", file=sys.stderr)
         return False
         
     ufs_alvo = ['PR', 'SC', 'SP']
     
-    print(f"parseando referencia (13mb, guenta o tranco ai)...")
+    print("Lendo o relatório de referência...")
     ref_wb = load_workbook(ref_file, data_only=False, read_only=True)
     
-    print(f"parseando mao de obra...")
+    print("Lendo o relatório de mão de obra...")
     mo_wb = load_workbook(mo_file, data_only=False, read_only=True)
     
     try:
@@ -286,14 +286,14 @@ def processar_relatorios(ref_file, mo_file, out_file):
         gerar_arquivo_saida(dados_csd, falhas_csd, dados_isd, dados_mo, out_file)
         return True
     except Exception as e:
-        print(f"erro ao processar: {e}")
+        print(f"Erro ao processar: {e}", file=sys.stderr)
         return False
     finally:
         ref_wb.close()
         mo_wb.close()
 
 def main():
-    parser = argparse.ArgumentParser(description="Script para extrair DB do cliente do relatorio SINAPI (PR, SC, SP)")
+    parser = argparse.ArgumentParser(description="Consolida relatórios SINAPI sem desoneração para PR, SC e SP.")
     parser.add_argument("ref_file", help="Caminho do SINAPI_Referência_AAAA_MM.xlsx")
     parser.add_argument("mo_file", help="Caminho do SINAPI_mao_de_obra_AAAA_MM.xlsx")
     parser.add_argument("--out", dest="out_file", help="Destino XLSX opcional", default="")
@@ -310,7 +310,7 @@ def main():
     if not out_file:
         out_file = os.path.join(os.path.dirname(ref_file), f"SINAPI_base_PR_SC_SP_{ano_mes}.xlsx")
         
-    processar_relatorios(ref_file, mo_file, out_file)
+    return 0 if processar_relatorios(ref_file, mo_file, out_file) else 1
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

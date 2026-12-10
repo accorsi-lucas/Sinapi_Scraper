@@ -1,6 +1,7 @@
 # Ignore Python generated folders
 __pycache__/
 *.pyc
+.venv/
 
 # PyInstaller files
 build/
@@ -16,7 +17,7 @@ links.txt
 links2.txt
 *.html
 
-# Ocultando rastros de assistentes/agentes de IA
+# Configurações locais de editores e assistentes
 .agent/
 .gemini/
 .ai/

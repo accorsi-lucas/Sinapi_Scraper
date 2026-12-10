@@ -4,12 +4,12 @@ da pasta .\consultas, usando o Excel instalado no computador.
 
 O Excel só cria as tabelas depois de uma primeira atualização, então o script
 precisa de uma pasta com algum zip do SINAPI (ex.: SINAPI-2026-01-formato-xlsx.zip).
-Depois de criar as tabelas, ele apaga os dados e devolve a aba Início ao padrão
-(mês do momento e pasta Downloads), a menos que se use -ManterDados.
+Depois de criar as tabelas, ele apaga os dados e restaura a aba Início com
+o mês sugerido e a pasta em branco, a menos que se use -ManterDados.
 
 Uso:
-  powershell -ExecutionPolicy Bypass -File montar_planilha.ps1 -PastaComZip C:\caminho\com\zip
-  powershell -ExecutionPolicy Bypass -File montar_planilha.ps1 -PastaComZip C:\x -Saida C:\tmp\teste.xlsx -ManterDados
+  .\montar_planilha.ps1 -PastaComZip C:\Dados\SINAPI
+  .\montar_planilha.ps1 -PastaComZip C:\Dados\SINAPI -Saida C:\Dados\teste.xlsx -ManterDados
 #>
 param(
     [Parameter(Mandatory = $true)][string]$PastaComZip,
@@ -20,6 +20,8 @@ param(
 $ErrorActionPreference = 'Stop'
 # No Windows PowerShell 5.1, $PSScriptRoot ainda vem vazio dentro do param().
 if ($Saida -eq '') { $Saida = Join-Path $PSScriptRoot 'SINAPI_atualizavel.xlsx' }
+$Saida = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Saida)
+$PastaComZip = (Resolve-Path -LiteralPath $PastaComZip).ProviderPath
 $consultas = Join-Path $PSScriptRoot 'consultas'
 $ordem = @(
     'fnUnzip', 'fnLocalizarCabecalho', 'fnMontarBase',
@@ -28,7 +30,6 @@ $ordem = @(
 )
 
 $formulaMes = '=DATE(YEAR(EDATE(TODAY(),IF(DAY(TODAY())>=12,-1,-2))),MONTH(EDATE(TODAY(),IF(DAY(TODAY())>=12,-1,-2))),1)'
-$formulaPasta = '=IFERROR(IF(LEFT(CELL("filename",A1),9)="C:\Users\",LEFT(CELL("filename",A1),FIND("|",SUBSTITUTE(CELL("filename",A1),"\","|",3)))&"Downloads",""),"")'
 # Mês em branco: não há zip para montar o link, então leva à página de downloads.
 $formulaLinkZip = '=IF(ISNUMBER(C5),HYPERLINK("https://www.caixa.gov.br/Downloads/sinapi-relatorios-mensais/SINAPI-"&YEAR(C5)&"-"&RIGHT("0"&MONTH(C5),2)&"-formato-xlsx.zip","Baixar o SINAPI de "&RIGHT("0"&MONTH(C5),2)&"/"&YEAR(C5)),HYPERLINK("https://www.caixa.gov.br/site/Paginas/downloads.aspx","Escolher o mês na página da Caixa"))'
 $formulaLinkPagina = '=HYPERLINK("https://www.caixa.gov.br/site/Paginas/downloads.aspx","Abrir a página de downloads da Caixa")'
@@ -103,8 +104,7 @@ try {
     $inicio.Range('D7').Value2 = 'Na página, abra "SINAPI - Relatórios mensais - a partir de 2025" e clique no arquivo do mês que termina em formato-xlsx.'
 
     $inicio.Range('B8').Value2 = '3. Pasta onde o zip foi salvo'
-    $inicio.Range('C8').Formula = $formulaPasta
-    $inicio.Range('D8').Value2 = 'Já aponta para a pasta Downloads. Se o navegador salva em outro lugar, digite o caminho por cima.'
+    $inicio.Range('D8').Value2 = 'Digite o caminho da pasta onde salvou o ZIP. O arquivo pode continuar compactado.'
 
     $inicio.Range('B9').Value2 = '4. Atualizar'
     $inicio.Range('C9').Value2 = 'Dados > Atualizar tudo (Ctrl+Alt+F5)'
@@ -140,7 +140,7 @@ try {
     # Não use "Value2 = $null" aqui: no PowerShell isso faz o Excel ignorar as
     # gravações seguintes de Value2 (a pasta ficava vazia).
     [void]$inicio.Range('C5').ClearContents()
-    $inicio.Range('C8').Formula = $PastaComZip
+    $inicio.Range('C8').Value2 = $PastaComZip
 
     $abas = @(
         @{ Aba = 'Serviços SD';    Consulta = 'Servicos_SD';  Tabela = 'tbServicos' },
@@ -169,14 +169,12 @@ try {
             if ($null -ne $lo.DataBodyRange) { [void]$lo.DataBodyRange.Delete() }
         }
         $inicio.Range('C5').Formula = $formulaMes
-        $inicio.Range('C8').Formula = $formulaPasta
+        [void]$inicio.Range('C8').ClearContents()
     }
 
     $inicio.Activate()
     [void]$inicio.Range('C5').Select()
-    if (Test-Path $Saida) { Remove-Item $Saida }
     $wb.SaveAs($Saida, 51)
-    Write-Host "Planilha salva em $Saida"
 }
 finally {
     if ($null -ne $wb) { $wb.Close($false) }
@@ -185,3 +183,29 @@ finally {
     [GC]::Collect()
     [GC]::WaitForPendingFinalizers()
 }
+
+if (-not $ManterDados) {
+    # O Excel também registra a pasta de criação nos metadados do XLSX.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::Open($Saida, 'Update')
+    try {
+        $entrada = $zip.GetEntry('xl/workbook.xml')
+        $xml = [System.Xml.XmlDocument]::new()
+        $xml.PreserveWhitespace = $true
+        $stream = $entrada.Open()
+        try { $xml.Load($stream) } finally { $stream.Dispose() }
+
+        $namespaces = [System.Xml.XmlNamespaceManager]::new($xml.NameTable)
+        $namespaces.AddNamespace('x15ac', 'http://schemas.microsoft.com/office/spreadsheetml/2010/11/ac')
+        $namespaces.AddNamespace('mc', 'http://schemas.openxmlformats.org/markup-compatibility/2006')
+        $metadado = $xml.DocumentElement.SelectSingleNode('mc:AlternateContent[count(*) = 1 and mc:Choice[count(*) = 1 and x15ac:absPath]]', $namespaces)
+        if ($null -ne $metadado) {
+            [void]$xml.DocumentElement.RemoveChild($metadado)
+            $entrada.Delete()
+            $stream = $zip.CreateEntry('xl/workbook.xml').Open()
+            try { $xml.Save($stream) } finally { $stream.Dispose() }
+        }
+    }
+    finally { $zip.Dispose() }
+}
+Write-Host "Planilha salva em $Saida"
